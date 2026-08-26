@@ -1,6 +1,6 @@
 # Configurable Settings — Analysis & Roadmap
 
-**Status:** P0 implemented (see below). Everything else in this document is analysis only, not yet implemented. This is the design reference for turning currently-hardcoded, one-size-fits-all behavior into settings that are configurable **globally (backend)**, **globally (frontend)**, and **per form / per Composition**.
+**Status:** P0 and one P1 item implemented (see below). Everything else in this document is analysis only, not yet implemented. This is the design reference for turning currently-hardcoded, one-size-fits-all behavior into settings that are configurable **globally (backend)**, **globally (frontend)**, and **per form / per Composition**.
 
 ## Why this exists
 
@@ -40,7 +40,7 @@ There's no separate "frontend settings" store today — frontend-only defaults a
 
 | P | Setting | Lives in | Current (hardcoded) behavior | File(s) to change |
 |---|---|---|---|---|
-| **P0/P1** | `requireAtomicCommit: boolean` | `CompositionDefinition` (new field) | `commitClinicalTransaction` always requires `getCompositionRepository('ehrbase')?.supportsContribution`; if the active provider doesn't support real openEHR CONTRIBUTION, the grouped save is unconditionally blocked (`CONTRIBUTION_UNSUPPORTED`, `apps/api/src/services/clinicalTransactionService.ts:262`). This is deliberately safe (never silently non-atomic) but there is currently **no fallback path at all**, and no per-Composition way to say "atomicity is not clinically required here, allow a best-effort sequential fallback." This was an explicit deferred decision from the Epic 4 plan — worth making explicit as a real setting rather than leaving unconfigurable. | `apps/api/src/services/clinicalTransactionService.ts`, `apps/api/prisma/schema.prisma` (`CompositionDefinition` isn't a Prisma model — it lives in `Form.canonical_json`, so no migration needed) |
+| **P1 ✅ done** | `requireAtomicCommit: boolean` | `CompositionDefinition` (new field) | **Implemented.** `commitClinicalTransaction` resolves `requireAtomicCommit` (Composition's own setting, else the new global `requireAtomicCommitByDefault` in `AppConfig`, defaulting to `true` — unchanged behavior for every Composition that sets nothing). Only an explicit `false` on both is allowed to fall back to a new `commitSequentialFallback()` path, which saves each operation independently via the same single-composition `commit()` path `submitFormSessionToProvider` already uses (real per-form conflict detection included) and reports the outcome honestly - `committed` only if every operation succeeded, `partial` (new `ClinicalTransactionStatus` value) if some did, `failed` if none did - never a blanket success. A new `ClinicalTransaction.atomic: boolean?` column records whether a commit actually landed as one real Contribution or via the fallback, so the UI never has to infer atomicity from `contributionUid` alone. Editable per Composition via CompositionBuilder's "Gemeinsames Speichern" dropdown (next to "Ansicht im Vorgang"); global default editable on the Config page. 6 new unit tests (`clinical-transaction-fallback.test.js`) - the only way to exercise the fallback, since this deployment's real EHRbase always supports Contribution; the unaffected atomic path was separately re-verified live. | `apps/api/src/services/clinicalTransactionService.ts`, `apps/api/src/services/configService.ts`, `apps/api/prisma/schema.prisma` (new migration), `apps/web/src/pages/CompositionBuilder.tsx`, `apps/web/src/pages/Config.tsx`, `apps/web/src/pages/CompositionRuntime.tsx` |
 | **P2** | `groupedSaveEnabled: boolean` | `CompositionDefinition` (new field) | Every Composition now shows the single "Alle Änderungen speichern" button (`CompositionRuntime.tsx`) committing all children as one Contribution. Some Compositions genuinely group *unrelated* forms (a dashboard-style page) where independent per-child submission is the actually-correct model, not a grouped clinical transaction. | `apps/web/src/pages/CompositionRuntime.tsx` |
 | **P3** | Transaction description template | `CompositionDefinition` (new field) | `commitTransaction()` always sends the Composition's own `record.name` as the Contribution's `transactionDescription`. Rarely worth customizing. | `apps/web/src/pages/CompositionRuntime.tsx` |
 | — | `viewMode: 'tabs' \| 'stacked'` | already exists | — | — |
@@ -50,7 +50,7 @@ There's no separate "frontend settings" store today — frontend-only defaults a
 | P | Setting | Current (hardcoded) behavior |
 |---|---|---|
 | **P1** | `sessionReuseDefault: 'reuse' \| 'always-new'` | The reuse-vs-forceNew policy (see per-form P0 above) has no *org-wide default* either — it's a single hardcoded "always reuse" behavior baked into the service code. A global default that per-form settings can override gives a sane fallback for forms nobody has configured yet. |
-| **P1** | `requireAtomicCommitByDefault: boolean` | Same relationship to the per-Composition `requireAtomicCommit` setting above — global default, per-Composition override. |
+| **P1 ✅ done** | `requireAtomicCommitByDefault: boolean` | **Implemented** alongside the per-Composition setting above — see that row. Defaults to `true` (unchanged behavior). Editable on the Config page. |
 | **P2** | `autosaveDebounceMsDefault: number` | Global default for the per-form `autosaveDebounceMs` override above; also what the frontend falls back to when a form doesn't specify one. |
 | **P2** | `defaultChangeTypeOnReEdit` | Global default for the per-form setting above. |
 | **P3** | `clinicalTransactionRetryWindowMinutes` | A `ClinicalTransaction`'s `clientRequestId` idempotency has no expiry policy today — a `ready`-but-never-committed transaction can technically be resumed indefinitely. Low priority; only matters for very long-abandoned sessions. |
@@ -73,8 +73,8 @@ There's no dedicated frontend-settings store yet; these would be small additions
 ## Recommended implementation order
 
 1. ~~**P0 — wire up `storageStrategy`.**~~ ✅ Done.
-2. **P1 — `requireAtomicCommit` per Composition + `requireAtomicCommitByDefault` global.** Makes an already-deliberate Epic 4 design decision ("never silently downgrade from atomic") explicit and overridable instead of hardcoded, without weakening the default safety.
-3. **P1 — autosave debounce + enable/disable, per form and global default.** Straightforward UI addition to `FormBuilder.tsx`'s existing runtime-settings inspector panel (same tab `defaultMode` already lives in).
+2. ~~**P1 — `requireAtomicCommit` per Composition + `requireAtomicCommitByDefault` global.**~~ ✅ Done.
+3. **P1 — autosave debounce + enable/disable, per form and global default.** Straightforward UI addition to `FormBuilder.tsx`'s existing runtime-settings inspector panel (same tab `defaultMode` already lives in). *Next up.*
 4. **P1 — `pushDraftsToProvider` per form.** Slightly more involved (touches the actual commit path), but high value for reducing EHRbase version noise on forms where it matters.
 5. Everything P2/P3 as follow-up, roughly in the table order above.
 
