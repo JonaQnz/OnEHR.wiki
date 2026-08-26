@@ -1,6 +1,6 @@
 # Configurable Settings — Analysis & Roadmap
 
-**Status:** Analysis only, nothing in this document is implemented yet. This is the design reference for turning currently-hardcoded, one-size-fits-all behavior into settings that are configurable **globally (backend)**, **globally (frontend)**, and **per form / per Composition**.
+**Status:** P0 implemented (see below). Everything else in this document is analysis only, not yet implemented. This is the design reference for turning currently-hardcoded, one-size-fits-all behavior into settings that are configurable **globally (backend)**, **globally (frontend)**, and **per form / per Composition**.
 
 ## Why this exists
 
@@ -29,7 +29,7 @@ There's no separate "frontend settings" store today — frontend-only defaults a
 
 | P | Setting | Lives in | Current (hardcoded) behavior | File(s) to change |
 |---|---|---|---|---|
-| **P0** | `storageStrategy: 'always_new' \| 'update_latest'` | `OPEN_EHR_FORM_EXTENSION` (already exists) | `createFormSession` always reuses the most recent open edit/prefill session for the same form+patient+user unless the caller explicitly passes `forceNew` — there is no per-form way to say "this form should always start a fresh session" (e.g. a vitals-check form filled multiple times a day) or "this form should always resume the existing draft" (already the default). The type/getter (`getOpenEhrFormOptions`) exists and is never called. | `apps/api/src/services/formSessionService.ts` (`createFormSession`), `apps/api/src/services/compositionSessionService.ts` (`startCompositionSession` has the identical hardcoded reuse block) |
+| **P0 ✅ done** | `storageStrategy: 'always_new' \| 'update_latest'` | `OPEN_EHR_FORM_EXTENSION` (already existed) | **Implemented.** `createFormSession`/`startCompositionSession` now check `getOpenEhrFormOptions(form.canonical_json).storageStrategy` before reusing an open session; `'always_new'` skips reuse the same way an explicit `forceNew` already did, as the form's own default. Editable per form via the new "Session Reuse" dropdown in `FormBuilder.tsx`'s runtime-settings inspector panel (same tab as "Default Runtime Mode"). Default (no extension set) behavior is unchanged. Covered by `apps/api/tests/session-reuse.test.js` (5 tests) + one test in `composition-session.test.js`; verified live against the real API. | `apps/api/src/services/formSessionService.ts`, `apps/api/src/services/compositionSessionService.ts`, `apps/web/src/pages/FormBuilder.tsx` |
 | **P1** | `autosaveEnabled: boolean`, `autosaveDebounceMs: number` | `settings.runtime` (new fields) | Every form autosaves 2500ms after the last edit (`apps/web/src/pages/LiveForm.tsx:459`, `const timer = setTimeout(() => { saveDraftNow(); }, 2500);`) — no per-form override, no way to disable autosave for a form where it's actively unwanted (e.g. a form whose template rejects incomplete data poorly). | `apps/web/src/pages/LiveForm.tsx` |
 | **P1** | `pushDraftsToProvider: boolean` | `settings.runtime` (new field) | Autosave always attempts a real EHRbase draft commit (`lifecycle_state: incomplete`) via `autosaveFormSessionDraft` — every keystroke-pause can create a new composition version on the CDR. Some forms/deployments may want purely local drafts (DB only) until final submit, to avoid EHRbase version-history noise. | `apps/api/src/services/formSessionService.ts` (`autosaveFormSessionDraft`) |
 | **P2** | `defaultChangeType: 'modification' \| 'amendment' \| 'ask'` | `settings.runtime` (new field) | Re-editing an already-`complete` composition always defaults `changeType` to `'modification'` unless the caller explicitly overrides it per call (`formSessionService.ts:783`). No per-form policy for "this form's edits are usually corrections, default to amendment" or "always make the user pick." | `apps/api/src/services/formSessionService.ts` (`submitFormSessionToProvider`) |
@@ -72,7 +72,7 @@ There's no dedicated frontend-settings store yet; these would be small additions
 
 ## Recommended implementation order
 
-1. **P0 — wire up `storageStrategy`.** Zero new schema (the type already exists), touches exactly two functions (`createFormSession`, `startCompositionSession`), and directly answers the original request ("per form settable" session-reuse behavior). This alone would let a form author flip one dropdown per form instead of every form following the same rule.
+1. ~~**P0 — wire up `storageStrategy`.**~~ ✅ Done.
 2. **P1 — `requireAtomicCommit` per Composition + `requireAtomicCommitByDefault` global.** Makes an already-deliberate Epic 4 design decision ("never silently downgrade from atomic") explicit and overridable instead of hardcoded, without weakening the default safety.
 3. **P1 — autosave debounce + enable/disable, per form and global default.** Straightforward UI addition to `FormBuilder.tsx`'s existing runtime-settings inspector panel (same tab `defaultMode` already lives in).
 4. **P1 — `pushDraftsToProvider` per form.** Slightly more involved (touches the actual commit path), but high value for reducing EHRbase version noise on forms where it matters.
