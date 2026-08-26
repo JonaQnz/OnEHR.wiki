@@ -1,6 +1,6 @@
 # Configurable Settings — Analysis & Roadmap
 
-**Status:** P0 and three of four P1 items implemented (see below; `sessionReuseDefault` global is the one still open). Everything else in this document is analysis only, not yet implemented. This is the design reference for turning currently-hardcoded, one-size-fits-all behavior into settings that are configurable **globally (backend)**, **globally (frontend)**, and **per form / per Composition**.
+**Status:** P0 and all four P1 items implemented (see below). Everything else in this document is analysis only, not yet implemented. This is the design reference for turning currently-hardcoded, one-size-fits-all behavior into settings that are configurable **globally (backend)**, **globally (frontend)**, and **per form / per Composition**.
 
 ## Why this exists
 
@@ -49,7 +49,7 @@ There's no separate "frontend settings" store today — frontend-only defaults a
 
 | P | Setting | Current (hardcoded) behavior |
 |---|---|---|
-| **P1** | `sessionReuseDefault: 'reuse' \| 'always-new'` | The reuse-vs-forceNew policy (see per-form P0 above) has no *org-wide default* either — it's a single hardcoded "always reuse" behavior baked into the service code. A global default that per-form settings can override gives a sane fallback for forms nobody has configured yet. |
+| **P1 ✅ done** | `sessionReuseDefault: 'reuse' \| 'always-new'` | **Implemented.** `resolveSessionAlwaysNew()` in `configService.ts` - a form/Composition's own `storageStrategy` (per-form P0 above) always wins when set; unset defers to this new global default (defaulting to `'reuse'` - unchanged behavior for everything that sets nothing). Shared by `createFormSession` (`formSessionService.ts`) and `startCompositionSession` (`compositionSessionService.ts`) so there's exactly one place this resolves, not two independently-hardcoded copies. Takes the resolved default as a parameter rather than calling `getConfig()` itself, so it stays on the normal cross-module (and test-mockable) path - the first version of this change called `getConfig()` directly from within the same file as its own definition and silently ignored the global default, caught by the new tests below. Editable on the Config page (new "Session-Wiederverwendung" card). 5 new unit tests (`session-reuse-default.test.js`) covering both the form side and the Composition side; verified live against the real API. |
 | **P1 ✅ done** | `requireAtomicCommitByDefault: boolean` | **Implemented** alongside the per-Composition setting above — see that row. Defaults to `true` (unchanged behavior). Editable on the Config page. |
 | **P1 ✅ done** | `autosaveEnabledByDefault: boolean`, `autosaveDebounceMsDefault: number` | **Implemented** alongside the per-form setting above — see that row. |
 | **P2** | `defaultChangeTypeOnReEdit` | Global default for the per-form setting above. |
@@ -76,8 +76,8 @@ There's no dedicated frontend-settings store yet; these would be small additions
 2. ~~**P1 — `requireAtomicCommit` per Composition + `requireAtomicCommitByDefault` global.**~~ ✅ Done.
 3. ~~**P1 — autosave debounce + enable/disable, per form and global default.**~~ ✅ Done.
 4. ~~**P1 — `pushDraftsToProvider` per form + global default.**~~ ✅ Done.
-5. **P1 — `sessionReuseDefault` global.** The one remaining P1: an org-wide default for the reuse-vs-forceNew policy (the per-form P0 above has no org-wide fallback yet, just the hardcoded "always reuse" behavior). *Next up.*
-6. Everything P2/P3 as follow-up, roughly in the table order above.
+5. ~~**P1 — `sessionReuseDefault` global.**~~ ✅ Done. All P0/P1 items are now implemented.
+6. Everything P2/P3 as follow-up, roughly in the table order above. *Next up, in priority order: `defaultChangeType`/`requireChangeDescription` per form, `groupedSaveEnabled` per Composition, org-wide default Composition view mode, unsaved-changes navigation guard toggle.*
 
 ## Where to add the UI
 
